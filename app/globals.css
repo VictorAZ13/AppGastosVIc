@@ -128,3 +128,18 @@
     @apply font-sans;
   }
 }
+/* Tokens de gráficos (validados para superficie clara/oscura) */
+:root {
+  --chart-line: #257de0;
+  --chart-grid: #e7e7e7;
+  --chart-axis: #c2c2c2;
+  --chart-ink: #666666;
+  --chart-critical: #dc3c3d;
+}
+.dark {
+  --chart-line: #338ced;
+  --chart-grid: #303030;
+  --chart-axis: #474747;
+  --chart-ink: #9c9c9c;
+  --chart-critical: #dc3c3d;
+}
