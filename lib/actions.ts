@@ -5,6 +5,8 @@ export interface FormState {
   error?: string;
   fieldErrors?: Record<string, string>;
   ok?: boolean;
+  /** Mensaje informativo tras una acción exitosa. */
+  message?: string;
 }
 
 export function zodFieldErrors(error: z.ZodError): FormState {
