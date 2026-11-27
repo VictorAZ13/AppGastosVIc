@@ -27,8 +27,16 @@ Scripts: `npm run dev`, `npm run build`, `npm test`, `npm run typecheck`, `npm r
 4. **Authentication → Sign In / Providers**: desactiva **Allow new users to sign up**. Es una app de uso
    personal: el login es solo correo + contraseña y no existe pantalla de registro.
 
-Las migraciones SQL viven en `supabase/migrations/` (desde la Fase 3). Se pueden aplicar pegándolas en el
-*SQL Editor* de Supabase o con la CLI (`supabase db push`).
+### Migraciones
+
+Las migraciones viven en `supabase/migrations/` y **solo crean estructura** (tablas, RLS, funciones); no
+insertan datos. Aplícalas en orden en *SQL Editor → New query* (o con `supabase db push`):
+
+1. `0001_schema.sql` — tablas
+2. `0002_rls.sql` — Row Level Security + validación de dueño en referencias
+3. `0003_onboarding.sql` — función `complete_onboarding` (crea cuentas, categorías por defecto, feriados y sueldo)
+
+Producción arranca vacía: los datos se ingresan desde la app (onboarding en el primer ingreso).
 
 ## Deploy en Vercel
 
