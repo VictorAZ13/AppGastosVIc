@@ -31,3 +31,23 @@ describe("money", () => {
     expect(splitEvenly(5, 0)).toEqual([]);
   });
 });
+
+import { parseAmountInput } from "@/lib/finance/money";
+
+describe("parseAmountInput", () => {
+  it.each([
+    ["1,234.56", 123456],
+    ["1234.5", 123450],
+    ["12,50", 1250],
+    ["12,5", 1250],
+    ["1,000", 100000],
+    ["S/ 20", 2000],
+    ["  7 ", 700],
+    ["-15.30", -1530],
+  ])("%s → %i", (input, cents) => {
+    expect(parseAmountInput(input)).toBe(cents);
+  });
+  it.each(["", "abc", "1.2.3", "12,,5"])("%s → null", (input) => {
+    expect(parseAmountInput(input)).toBeNull();
+  });
+});

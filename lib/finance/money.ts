@@ -62,3 +62,22 @@ export function splitEvenly(total: Cents, parts: number): Cents[] {
   const rem = abs % parts;
   return Array.from({ length: parts }, (_, i) => sign * (base + (i < rem ? 1 : 0)));
 }
+
+/**
+ * Interpreta lo que escribe el usuario: "1,234.56", "1234.5", "12,50" (coma decimal del teclado
+ * en español), "S/ 20". Devuelve céntimos o null si no es un número válido.
+ */
+export function parseAmountInput(raw: string): Cents | null {
+  let s = raw.replace(/s\/|us\$|\$|\s/gi, "");
+  if (!s) return null;
+  const hasDot = s.includes(".");
+  const commas = (s.match(/,/g) ?? []).length;
+  if (!hasDot && commas === 1 && /,\d{1,2}$/.test(s)) s = s.replace(",", ".");
+  else if (commas > 0) {
+    // Coma como separador de miles: debe tener grupos de 3 dígitos.
+    if (!/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(s)) return null;
+    s = s.replace(/,/g, "");
+  }
+  if (!/^-?\d+(\.\d+)?$/.test(s)) return null;
+  return toCents(s);
+}
