@@ -23,14 +23,9 @@ Scripts: `npm run dev`, `npm run build`, `npm test`, `npm run typecheck`, `npm r
 
 1. Crea un proyecto en <https://supabase.com/dashboard> (región sugerida: `sa-east-1`, São Paulo).
 2. **Project Settings → API**: copia `Project URL`, `anon public key` y `service_role key` a `.env.local`.
-3. **Authentication → Sign In / Providers → Email**: deja activado *Email* (magic link). Puedes desactivar *Confirm email* si quieres menos pasos; no afecta al magic link.
-4. **Authentication → URL Configuration**:
-   - *Site URL*: la URL de producción de Vercel (p. ej. `https://app-gastos-vic.vercel.app`).
-   - *Redirect URLs*: agrega
-     - `http://localhost:3000/auth/confirm`
-     - `https://<tu-dominio-vercel>/auth/confirm`
-     - `https://*-<tu-usuario-vercel>.vercel.app/auth/confirm` (previews, opcional)
-5. (Opcional) **Authentication → Users → Add user**: o simplemente entra con tu correo desde `/login`.
+3. **Authentication → Users → Add user**: crea tu usuario con correo y contraseña (marca *Auto Confirm User*).
+4. **Authentication → Sign In / Providers**: desactiva **Allow new users to sign up**. Es una app de uso
+   personal: el login es solo correo + contraseña y no existe pantalla de registro.
 
 Las migraciones SQL viven en `supabase/migrations/` (desde la Fase 3). Se pueden aplicar pegándolas en el
 *SQL Editor* de Supabase o con la CLI (`supabase db push`).
@@ -45,14 +40,13 @@ Environment Variables** define (Production y Preview):
 | `NEXT_PUBLIC_SUPABASE_URL` | URL del proyecto Supabase |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | anon key |
 | `SUPABASE_SERVICE_ROLE_KEY` | service role key (solo servidor) |
-| `NEXT_PUBLIC_SITE_URL` | URL de producción (opcional) |
 
 Tras cambiar variables hay que hacer *Redeploy*.
 
 ## Estructura
 
 ```
-app/            rutas (login, auth/confirm, (app)/dashboard, …)
+app/            rutas (login, auth/signout, (app)/dashboard, …)
 components/ui   componentes shadcn
 lib/config.ts   zona horaria, locale, monedas
 lib/format.ts   formato S/ 1,234.56 y dd/MM/yyyy

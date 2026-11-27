@@ -4,16 +4,12 @@ import { useActionState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { sendMagicLink, type LoginState } from "./actions";
+import { signIn, type LoginState } from "./actions";
 
-const initial: LoginState = { status: "idle" };
+const initial: LoginState = {};
 
 export function LoginForm() {
-  const [state, action, pending] = useActionState(sendMagicLink, initial);
-
-  if (state.status === "sent") {
-    return <p className="text-sm text-muted-foreground">{state.message}</p>;
-  }
+  const [state, action, pending] = useActionState(signIn, initial);
 
   return (
     <form action={action} className="flex flex-col gap-4">
@@ -25,18 +21,29 @@ export function LoginForm() {
           type="email"
           inputMode="email"
           autoComplete="email"
-          placeholder="tucorreo@ejemplo.com"
+          defaultValue={state.email}
           required
           className="h-11 text-base"
         />
       </div>
-      {state.status === "error" && (
+      <div className="flex flex-col gap-2">
+        <Label htmlFor="password">Contraseña</Label>
+        <Input
+          id="password"
+          name="password"
+          type="password"
+          autoComplete="current-password"
+          required
+          className="h-11 text-base"
+        />
+      </div>
+      {state.error && (
         <p className="text-sm text-destructive" role="alert">
-          {state.message}
+          {state.error}
         </p>
       )}
       <Button type="submit" size="lg" className="h-11" disabled={pending}>
-        {pending ? "Enviando…" : "Enviarme el enlace de acceso"}
+        {pending ? "Ingresando…" : "Ingresar"}
       </Button>
     </form>
   );
