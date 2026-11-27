@@ -35,6 +35,27 @@ export interface ProjectionInput extends BalanceInput {
   scenario?: Scenario;
   /** Programados vencidos sin confirmar se aplican hoy (default true). */
   includeOverduePending?: boolean;
+  /**
+   * Vista "pago a inicios de mes": los gastos programados en efectivo/banco se aplican el día 1
+   * de su mes (o hoy, si ya pasó). Las tarjetas mantienen su fecha de pago.
+   */
+  fixedExpensesAtMonthStart?: boolean;
+}
+
+export type ProjectionEventSource = "scheduled" | "expected" | "card" | "confirmed";
+
+/** Un ingreso o gasto puntual de la proyección (no incluye el gasto variable estimado). */
+export interface ProjectionEvent {
+  /** Fecha en que afecta el saldo. */
+  date: ISODate;
+  /** Fecha original (ocurrencia, fecha esperada o compra). */
+  originalDate: ISODate;
+  source: ProjectionEventSource;
+  /** id del programado / ingreso esperado / cuenta (tarjeta) / movimiento. */
+  sourceId: string;
+  bucket: "income" | "fixed" | "variable";
+  /** Positivo (la dirección la da `bucket`). */
+  amountCents: Cents;
 }
 
 export interface ProjectionDay {
@@ -48,6 +69,8 @@ export interface ProjectionDay {
 
 export interface ProjectionMonth {
   month: string;
+  /** Saldo antes del primer día proyectado del mes (para el mes actual: saldo real de hoy). */
+  startBalanceCents: Cents;
   incomeCents: Cents;
   fixedExpenseCents: Cents;
   variableExpenseCents: Cents;
@@ -60,6 +83,7 @@ export interface ProjectionResult {
   /** Desde hoy hasta `until`. El día de hoy incluye pendientes vencidos. */
   days: ProjectionDay[];
   months: ProjectionMonth[];
+  events: ProjectionEvent[];
   min: { date: ISODate; balanceCents: Cents };
 }
 
@@ -99,19 +123,43 @@ export function project(input: ProjectionInput): ProjectionResult {
   const { today, until, fx, accounts, holidays: h } = input;
   const includeOverdue = input.includeOverduePending ?? true;
   const buckets = new Map<ISODate, Bucket>();
+  const events: ProjectionEvent[] = [];
   const add = (date: ISODate, field: keyof Bucket, cents: Cents) => {
-    if (date < today || date > until || cents === 0) return;
+    if (date < today || date > until || cents === 0) return false;
     const b = buckets.get(date) ?? { income: 0, fixed: 0, variable: 0 };
     b[field] += cents;
     buckets.set(date, b);
+    return true;
+  };
+  const addEvent = (e: ProjectionEvent) => {
+    if (add(e.date, e.bucket, e.amountCents)) events.push(e);
   };
 
   // 1. Movimientos confirmados que aún no afectaron la liquidez (compras con tarjeta, fechas futuras).
+  //    Las compras con tarjeta se agrupan por tarjeta y fecha de pago.
+  const cardGroups = new Map<string, ProjectionEvent>();
   for (const { tx, date, amount } of liquidityEffects(input)) {
     if (date <= today) continue;
-    if (amount >= 0) add(date, "income", amount);
-    else add(date, tx.scheduledId ? "fixed" : "variable", -amount);
+    const bucket = amount >= 0 ? "income" : tx.scheduledId ? "fixed" : "variable";
+    const isCard = accounts.get(tx.accountId)?.type === "credit_card";
+    if (isCard) {
+      const key = `${tx.accountId}|${date}|${bucket}`;
+      const g = cardGroups.get(key) ?? {
+        date,
+        originalDate: tx.date,
+        source: "card" as const,
+        sourceId: tx.accountId,
+        bucket,
+        amountCents: 0,
+      };
+      g.amountCents += Math.abs(amount);
+      if (tx.date < g.originalDate) g.originalDate = tx.date;
+      cardGroups.set(key, g);
+    } else {
+      addEvent({ date, originalDate: tx.date, source: "confirmed", sourceId: tx.id ?? "", bucket, amountCents: Math.abs(amount) });
+    }
   }
+  for (const g of cardGroups.values()) addEvent(g);
 
   // 2. Ocurrencias de programados no confirmadas ni omitidas.
   for (const item of input.scheduled) {
@@ -120,10 +168,19 @@ export function project(input: ProjectionInput): ProjectionResult {
     for (const o of occurrencesBetween(item, input.openingDate, until, h)) {
       if (input.handled.has(occurrenceKey(item.id, o.date))) continue;
       if (o.date <= today && !includeOverdue) continue;
-      const eff = liquidityDate(o.date, account);
+      let eff = liquidityDate(o.date, account);
       if (eff === null) continue;
-      const pen = toPEN(amountOn(item, o.date), item.currency, fx);
-      add(maxDate(eff, today), item.kind === "income" ? "income" : "fixed", pen);
+      if (input.fixedExpensesAtMonthStart && item.kind === "expense" && account?.type !== "credit_card") {
+        eff = `${monthKey(o.date)}-01`;
+      }
+      addEvent({
+        date: maxDate(eff, today),
+        originalDate: o.date,
+        source: "scheduled",
+        sourceId: item.id,
+        bucket: item.kind === "income" ? "income" : "fixed",
+        amountCents: toPEN(amountOn(item, o.date), item.currency, fx),
+      });
     }
   }
 
@@ -133,7 +190,14 @@ export function project(input: ProjectionInput): ProjectionResult {
     if (!e.includeInProjection && !optimistic) continue;
     const eff = liquidityDate(e.date, accounts.get(e.accountId));
     if (eff === null) continue;
-    add(maxDate(eff, today), "income", toPEN(e.amountCents, e.currency, fx));
+    addEvent({
+      date: maxDate(eff, today),
+      originalDate: e.date,
+      source: "expected",
+      sourceId: e.id,
+      bucket: "income",
+      amountCents: toPEN(e.amountCents, e.currency, fx),
+    });
   }
 
   // 4. Gasto variable estimado, repartido por día. En el mes actual solo lo que falta gastar.
@@ -146,8 +210,13 @@ export function project(input: ProjectionInput): ProjectionResult {
     const key = tx.categoryId ?? UNCATEGORIZED;
     spentThisMonth[key] = (spentThisMonth[key] ?? 0) + toPEN(tx.amountCents, tx.currency, fx);
   }
-  const monthlyTotal = (spent: Record<string, Cents> | null) =>
-    Object.entries(estimates).reduce((s, [k, est]) => s + Math.max(0, est - (spent?.[k] ?? 0)), 0);
+  const monthlyTotal = (spent: Record<string, Cents> | null, fractionLeft = 1) =>
+    Object.entries(estimates).reduce((s, [k, est]) => {
+      // Mes actual: lo que falta para llegar al estimado, pero nunca más que la parte proporcional
+      // a los días que quedan (si empezaste a registrar a mitad de mes no se proyecta el mes entero).
+      const left = Math.max(0, est - (spent?.[k] ?? 0));
+      return s + Math.min(left, Math.round(est * fractionLeft));
+    }, 0);
 
   const t = parts(today);
   for (let i = 0; ; i++) {
@@ -159,7 +228,8 @@ export function project(input: ProjectionInput): ProjectionResult {
       // Resto del mes actual: desde mañana hasta fin de mes.
       const from = addDays(today, 1);
       if (from > last) continue;
-      const shares = splitEvenly(monthlyTotal(spentThisMonth), daysInMonth(year, month) - parts(today).day);
+      const daysLeft = daysInMonth(year, month) - parts(today).day;
+      const shares = splitEvenly(monthlyTotal(spentThisMonth, daysLeft / daysInMonth(year, month)), daysLeft);
       let j = 0;
       for (const d of eachDay(from, last)) add(d, "variable", shares[j++]);
     } else {
@@ -190,7 +260,8 @@ export function project(input: ProjectionInput): ProjectionResult {
     const key = monthKey(d.date);
     let m = months[months.length - 1];
     if (!m || m.month !== key) {
-      m = { month: key, incomeCents: 0, fixedExpenseCents: 0, variableExpenseCents: 0, endBalanceCents: 0 };
+      const start = m ? m.endBalanceCents : currentBalanceCents;
+      m = { month: key, startBalanceCents: start, incomeCents: 0, fixedExpenseCents: 0, variableExpenseCents: 0, endBalanceCents: start };
       months.push(m);
     }
     m.incomeCents += d.incomeCents;
@@ -200,10 +271,12 @@ export function project(input: ProjectionInput): ProjectionResult {
   }
 
   const minDay = days.reduce((a, b) => (b.balanceCents < a.balanceCents ? b : a), days[0]);
+  events.sort((a, b) => a.date.localeCompare(b.date) || a.originalDate.localeCompare(b.originalDate));
   return {
     currentBalanceCents,
     days,
     months,
+    events,
     min: minDay
       ? { date: minDay.date, balanceCents: minDay.balanceCents }
       : { date: today, balanceCents: currentBalanceCents },

@@ -153,3 +153,56 @@ describe("estimación de gasto variable", () => {
     expect(est).toEqual({ comida: 20000, __none__: 333 });
   });
 });
+
+describe("proyección: consolidado mensual y eventos", () => {
+  it("cada mes empieza con el saldo final del anterior; el actual con el saldo de hoy", () => {
+    const r = project(baseInput());
+    expect(r.months[0].startBalanceCents).toBe(r.currentBalanceCents);
+    for (let i = 1; i < r.months.length; i++) {
+      expect(r.months[i].startBalanceCents).toBe(r.months[i - 1].endBalanceCents);
+    }
+    const m = r.months[0];
+    expect(m.startBalanceCents + m.incomeCents - m.fixedExpenseCents - m.variableExpenseCents).toBe(m.endBalanceCents);
+  });
+
+  it("eventos detallados por programado y fecha", () => {
+    const r = project(baseInput());
+    const dec = r.events.filter((e) => e.date.startsWith("2026-12"));
+    expect(dec.map((e) => `${e.sourceId}@${e.date}:${e.amountCents}`)).toEqual([
+      "maestria@2026-12-05:100000",
+      "sueldo@2026-12-30:600000",
+    ]);
+    const jan = r.events.filter((e) => e.date.startsWith("2027-01"));
+    expect(jan.find((e) => e.sourceId === "subs")).toMatchObject({ date: "2027-01-05", originalDate: "2026-12-15", bucket: "fixed" });
+  });
+
+  it("compras con tarjeta se agrupan por fecha de pago", () => {
+    const transactions: Transaction[] = [
+      { id: "a", date: "2026-11-27", amountCents: 1000, currency: "PEN", kind: "expense", accountId: "visa" },
+      { id: "b", date: "2026-12-10", amountCents: 2000, currency: "PEN", kind: "expense", accountId: "visa" },
+    ];
+    const r = project(baseInput({ scheduled: [], transactions, until: "2027-01-31" }));
+    expect(r.events).toEqual([
+      { date: "2027-01-05", originalDate: "2026-11-27", source: "card", sourceId: "visa", bucket: "variable", amountCents: 3000 },
+    ]);
+  });
+
+  it("vista 'pago a inicios de mes' mueve gastos fijos al día 1 (no las tarjetas ni los ingresos)", () => {
+    const refri = item({ id: "refri", kind: "expense", amountCents: 37938, rule: { type: "fixed_day", day: 20 } });
+    const r = project(baseInput({ scheduled: [sueldo, refri, suscripcion], fixedExpensesAtMonthStart: true }));
+    expect(day(r, "2026-12-01").fixedExpenseCents).toBe(37938);
+    expect(day(r, "2026-12-20").fixedExpenseCents).toBe(0);
+    expect(day(r, "2026-12-30").incomeCents).toBe(600000);
+    expect(day(r, "2027-01-05").fixedExpenseCents).toBe(8194); // tarjeta: fecha de pago
+    // la del mes actual (20/11) ya pasó y no se confirmó → hoy
+    expect(day(r, "2026-11-27").fixedExpenseCents).toBe(0); // 20/11 es anterior al saldo inicial (27/11)
+  });
+});
+
+describe("gasto variable del mes actual", () => {
+  it("si se empezó a registrar a mitad de mes, solo se proyecta la parte proporcional", () => {
+    const r = project(baseInput({ scheduled: [], variableEstimates: { comida: 300000 } }));
+    // 27/11: quedan 3 de 30 días → 300000 × 3/30 = 30000 (no 300000)
+    expect(r.months[0].variableExpenseCents).toBe(30000);
+  });
+});
