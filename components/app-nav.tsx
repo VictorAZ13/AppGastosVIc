@@ -1,25 +1,31 @@
 "use client";
 
-import { FolderOpen, House, ListOrdered, Plus, Wallet } from "lucide-react";
+import { CalendarClock, Ellipsis, House, ListOrdered, Plus } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { MORE_ITEMS } from "@/lib/nav";
 import { cn } from "@/lib/utils";
 
 const ITEMS = [
   { href: "/dashboard", label: "Inicio", icon: House },
   { href: "/movimientos", label: "Movimientos", icon: ListOrdered },
-  { href: "/categorias", label: "Categorías", icon: FolderOpen },
-  { href: "/cuentas", label: "Cuentas", icon: Wallet },
+  { href: "/programados", label: "Programados", icon: CalendarClock },
+  { href: "/mas", label: "Más", icon: Ellipsis },
 ];
 
-const isActive = (path: string, href: string) => path === href || path.startsWith(`${href}/`);
+const DESKTOP_ITEMS = [...ITEMS.slice(0, 3), ...MORE_ITEMS.slice(1)];
+
+const isActive = (path: string, href: string) =>
+  path === href ||
+  path.startsWith(`${href}/`) ||
+  (href === "/mas" && MORE_ITEMS.some((m) => path === m.href || path.startsWith(`${m.href}/`)));
 
 /** Navegación superior (escritorio). */
 export function TopNav() {
   const path = usePathname();
   return (
     <nav className="hidden items-center gap-1 md:flex">
-      {ITEMS.map((i) => (
+      {DESKTOP_ITEMS.map((i) => (
         <Link
           key={i.href}
           href={i.href}

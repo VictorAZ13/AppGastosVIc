@@ -1,10 +1,13 @@
 import { ArrowDownRight, ArrowUpRight, Plus } from "lucide-react";
 import Link from "next/link";
 import { Money } from "@/components/money";
+import { PendingList } from "@/components/pending-list";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { addMonthsYM, parts, todayInLima, ymd } from "@/lib/dates/localDate";
+import { getPending } from "@/lib/db/pending";
 import { getSettings, listAccounts, listTransactionsSince } from "@/lib/db/queries";
+import { listScheduled } from "@/lib/db/scheduled";
 import { toAccount, toFx, toTransaction } from "@/lib/db/mappers";
 import { accountMap, balanceAt, monthTotals, pendingCardDebt } from "@/lib/finance/balance";
 import { fromCents, toCents } from "@/lib/finance/money";
@@ -20,7 +23,12 @@ export default async function DashboardPage() {
   const prevStart = ymd(prev.year, prev.month, 1);
   const since = prevStart < settings.opening_date ? prevStart : settings.opening_date;
 
-  const [accountRows, txRows] = await Promise.all([listAccounts(true), listTransactionsSince(since)]);
+  const [accountRows, txRows, pending, scheduled] = await Promise.all([
+    listAccounts(true),
+    listTransactionsSince(since),
+    getPending(),
+    listScheduled(),
+  ]);
   const accounts = accountMap(accountRows.map(toAccount));
   const transactions = txRows.map(toTransaction);
   const fx = toFx(settings);
@@ -53,6 +61,24 @@ export default async function DashboardPage() {
           </CardContent>
         )}
       </Card>
+
+      {pending.length > 0 && (
+        <section className="flex flex-col gap-2">
+          <div className="flex items-center justify-between">
+            <h2 className="font-medium">Pendientes de confirmar ({pending.length})</h2>
+            {pending.length > 5 && (
+              <Link href="/pendientes" className="text-sm text-muted-foreground underline-offset-4 hover:underline">
+                Ver todos
+              </Link>
+            )}
+          </div>
+          <PendingList
+            items={pending.slice(0, 5)}
+            accounts={accountRows.filter((a) => !a.archived)}
+            debtNames={Object.fromEntries(scheduled.map((s) => [s.id, s.description]))}
+          />
+        </section>
+      )}
 
       <div className="grid grid-cols-2 gap-4">
         <Card size="sm">
@@ -91,7 +117,7 @@ export default async function DashboardPage() {
 
       <p className="text-xs text-muted-foreground">
         Saldo inicial <Money amount={Number(settings.opening_balance)} /> al {formatDate(settings.opening_date)}. Próximo
-        ingreso, pendientes y proyección llegan en las Fases 4 y 5.
+        ingreso y proyección llegan en la Fase 5.
       </p>
     </div>
   );
