@@ -25,7 +25,7 @@ export default async function MorePage() {
           </li>
         ))}
       </ul>
-      <p className="text-xs text-muted-foreground">Configuración (feriados, tipo de cambio, saldo mínimo, CSV) llega en la Fase 6.</p>
+      <p className="text-xs text-muted-foreground">Configuración (feriados, tipo de cambio, saldo mínimo, CSV) llega en la Fase 6. Gasto variable estimado: Proyección → editar.</p>
     </div>
   );
 }

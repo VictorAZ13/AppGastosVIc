@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarClock, Ellipsis, House, ListOrdered, Plus } from "lucide-react";
+import { Ellipsis, House, LineChart, ListOrdered, Plus } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { MORE_ITEMS } from "@/lib/nav";
@@ -9,11 +9,12 @@ import { cn } from "@/lib/utils";
 const ITEMS = [
   { href: "/dashboard", label: "Inicio", icon: House },
   { href: "/movimientos", label: "Movimientos", icon: ListOrdered },
-  { href: "/programados", label: "Programados", icon: CalendarClock },
+  { href: "/proyeccion", label: "Proyección", icon: LineChart },
   { href: "/mas", label: "Más", icon: Ellipsis },
 ];
 
 const DESKTOP_ITEMS = [...ITEMS.slice(0, 3), ...MORE_ITEMS.slice(1)];
+
 
 const isActive = (path: string, href: string) =>
   path === href ||
